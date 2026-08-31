@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Sonic Mania — Web (RSDKv5U / WASM)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: #0b0d17; color: #e6e8f0;
+    font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  body { display: flex; flex-direction: column; align-items: center; }
+  header {
+    width: 100%; text-align: center; padding: 14px 16px 6px;
+  }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; font-weight: 650; }
+  header p  { margin: 4px 0 0; font-size: 12.5px; color: #8b90a8; }
+
+  #stage {
+    position: relative;
+    margin: 12px auto; width: min(96vw, 1120px);
+    aspect-ratio: 16 / 9;
+    background: #000; border: 1px solid #23263a; border-radius: 10px;
+    overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  }
+  /* SDL2 renders here. Keep pixels crisp. */
+  #canvas {
+    display: block; width: 100%; height: 100%;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    outline: none; background: #000;
+  }
+
+  /* Overlay panel (upload / status) */
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; text-align: center;
+    background: radial-gradient(120% 120% at 50% 30%, #141830 0%, #0b0d17 100%);
+  }
+  #overlay.hidden { display: none; }
+  #overlay h2 { margin: 0; font-size: 20px; }
+  #overlay p  { margin: 0; max-width: 620px; color: #a6abc4; font-size: 13.5px; }
+  .drop {
+    margin-top: 6px; padding: 22px 26px; border: 1.5px dashed #3a3f5e; border-radius: 12px;
+    background: #10132400; transition: border-color .15s, background .15s;
+  }
+  .drop.drag { border-color: #6c7bff; background: #161a33; }
+  .spinner {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 3px solid #2a2e48; border-top-color: #6c7bff; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .btn {
+    appearance: none; cursor: pointer; border: 1px solid #34385a; color: #e6e8f0;
+    background: #1a1e38; padding: 9px 16px; border-radius: 8px; font-size: 13.5px; font-weight: 550;
+  }
+  .btn:hover { background: #232a4d; border-color: #4a4f75; }
+  .btn.primary { background: #4a57e0; border-color: #5b67ff; }
+  .btn.primary:hover { background: #5966f0; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  #toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+    padding: 4px 16px 18px; width: min(96vw, 1120px);
+  }
+  #status { font-size: 12px; color: #7d84a0; min-width: 100%; text-align: center; margin-top: 2px; }
+
+  details.help { width: min(96vw, 1120px); color: #9aa0bd; font-size: 12.5px; padding: 0 16px 28px; }
+  details.help summary { cursor: pointer; color: #c4c9e4; }
+  details.help kbd {
+    background:#1b1f38;border:1px solid #34385a;border-bottom-width:2px;border-radius:5px;
+    padding:1px 6px; font-size:11.5px;
+  }
+  details.help table { border-collapse: collapse; margin-top: 8px; }
+  details.help td { padding: 3px 14px 3px 0; }
+  a { color: #8b97ff; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Sonic Mania — Web (WASM)</h1>
+    <p>RSDKv5U decompilation running from WebAssembly on jsDelivr. Bring your own <code>Data.rsdk</code>.</p>
+  </header>
+
+  <div id="stage">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+
+    <div id="overlay">
+      <h2 id="ovTitle">Loading engine…</h2>
+      <div id="ovSpin" class="spinner"></div>
+      <p id="ovText">Fetching the WebAssembly module.</p>
+
+      <div id="dropZone" class="drop hidden" style="display:none">
+        <p style="margin-bottom:12px"><strong>Select your <code>Data.rsdk</code></strong><br>
+           from a legally-owned copy of Sonic Mania (Steam:
+           <em>…/steamapps/common/Sonic Mania/Data.rsdk</em>).</p>
+        <button class="btn primary" id="pickBtn">Choose Data.rsdk…</button>
+        <input id="fileInput" type="file" accept=".rsdk,application/octet-stream" hidden />
+        <p style="margin-top:12px;font-size:12px">…or drag &amp; drop the file here. It is stored in your
+           browser (IndexedDB) and never uploaded anywhere.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="toolbar">
+    <button class="btn" id="saveNowBtn" disabled title="Flush saves to browser storage now">💾 Sync saves</button>
+    <button class="btn" id="exportBtn" disabled title="Download your save files as a backup">⬇️ Export saves</button>
+    <button class="btn" id="importBtn" disabled title="Restore save files from a backup">⬆️ Import saves</button>
+    <input id="importInput" type="file" accept=".zip,.bin,application/octet-stream" hidden multiple />
+    <button class="btn" id="replaceDataBtn" disabled title="Replace the stored Data.rsdk">🔁 Replace Data.rsdk</button>
+    <button class="btn" id="fsBtn" title="Toggle fullscreen">⛶ Fullscreen</button>
+    <span class="btn" id="fps" title="Frames per second" style="cursor:default">-- fps</span>
+    <div id="status">idle</div>
+  </div>
+
+  <details class="help">
+    <summary>Controls &amp; notes</summary>
+    <p style="margin:0 0 6px">These are the engine's default keyboard bindings — the same ones shown on the
+       in-game key-config screen. You can remap them there (Options → Controls) and the changes persist.</p>
+    <table>
+      <tr><td>Up</td><td><kbd>↑</kbd></td><td style="padding-left:28px">Jump&nbsp;(A)</td><td><kbd>A</kbd></td></tr>
+      <tr><td>Down</td><td><kbd>↓</kbd></td><td style="padding-left:28px">Back&nbsp;(B)</td><td><kbd>S</kbd></td></tr>
+      <tr><td>Left</td><td><kbd>←</kbd></td><td style="padding-left:28px">Delete</td><td><kbd>Q</kbd></td></tr>
+      <tr><td>Right</td><td><kbd>→</kbd></td><td style="padding-left:28px">Aux</td><td><kbd>H</kbd></td></tr>
+      <tr><td>Start / Pause</td><td><kbd>Enter</kbd></td><td></td><td></td></tr>
+    </table>
+    <p style="margin-top:10px">
+      Progress (save slots, options, times) is written to browser storage automatically and restored on
+      your next visit. Use <strong>Export saves</strong> to keep an off-browser backup. Gamepads work through
+      the browser Gamepad API when SDL detects them. Cutscene videos are skipped in the web build.
+    </p>
+  </details>
+
+<script>
+(function () {
+  "use strict";
+
+  const SAVE_DIR   = "/save";
+  const DATA_PACK  = SAVE_DIR + "/Data.rsdk";
+  const AUTOSYNC_MS = 5000;
+
+  const $ = (id) => document.getElementById(id);
+  const overlay = $("overlay"), ovTitle = $("ovTitle"), ovText = $("ovText"),
+        ovSpin = $("ovSpin"), dropZone = $("dropZone"), statusEl = $("status");
+
+  let started = false;
+  let pendingStart = null;   // resolve() that removes the run dependency and boots the engine
+
+  function setStatus(t) { statusEl.textContent = t; }
+  function showSpinner(on) { ovSpin.style.display = on ? "" : "none"; }
+  function showOverlay(title, text) {
+    overlay.classList.remove("hidden");
+    ovTitle.textContent = title;
+    ovText.textContent = text || "";
+  }
+  function hideOverlay() { overlay.classList.add("hidden"); }
+  function showUploadUI(msg) {
+    showOverlay("Load Sonic Mania data", msg || "");
+    showSpinner(false);
+    dropZone.style.display = "";
+    dropZone.classList.remove("hidden");
+  }
+  function hideUploadUI() { dropZone.style.display = "none"; }
+
+  // ---- Web Audio autoplay unlock -------------------------------------------
+  // Browsers create AudioContexts suspended until a user gesture. SDL's audio backend makes one
+  // deep inside the wasm; capture every context and resume them on the first interaction so music
+  // and SFX actually play.
+  const audioContexts = [];
+  (function patchAudioContext() {
+    const Native = window.AudioContext || window.webkitAudioContext;
+    if (!Native) return;
+    function Patched(...args) {
+      const ctx = new Native(...args);
+      audioContexts.push(ctx);
+      return ctx;
+    }
+    Patched.prototype = Native.prototype;
+    window.AudioContext = Patched;
+    if (window.webkitAudioContext) window.webkitAudioContext = Patched;
+  })();
+  function resumeAudio() {
+    for (const ctx of audioContexts) {
+      if (ctx && ctx.state === "suspended" && ctx.resume) ctx.resume().catch(() => {});
+    }
+  }
+  ["pointerdown", "keydown", "touchstart", "mousedown"].forEach((ev) =>
+    window.addEventListener(ev, resumeAudio, { capture: true }));
+
+  // ---- Emscripten Module ----------------------------------------------------
+  const canvas = $("canvas");
+  window.Module = {
+    canvas: canvas,
+    arguments: [],
+    // Standalone build: pull the wasm from the jsDelivr CDN (served from this GitHub repo).
+    locateFile: (path, prefix) => path.endsWith('.wasm')
+      ? "https://cdn.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/" + path
+      : (prefix + path),
+    preRun: [ setupFilesystem ],
+    print:    (...a) => console.log(...a),
+    printErr: (...a) => console.warn(...a),
+    onAbort:  (what) => { showOverlay("Engine stopped", String(what)); showSpinner(false); },
+    setStatus: (t) => { if (t) setStatus(t); },
+  };
+
+  // Mount IDBFS at /save, populate from IndexedDB, then either boot or ask for Data.rsdk.
+  function setupFilesystem() {
+    const M = window.Module;
+    M.addRunDependency("rsdk-fs");
+    pendingStart = () => M.removeRunDependency("rsdk-fs");
+
+    try { M.FS.mkdir(SAVE_DIR); } catch (e) {}
+    M.FS.mount(M.IDBFS, {}, SAVE_DIR);
+
+    M.FS.syncfs(true, function (err) {
+      if (err) console.warn("syncfs(populate) error:", err);
+      if (dataPackPresent()) {
+        bootEngine();                    // already cached in the browser from a previous visit
+        return;
+      }
+      // Not cached yet — try to auto-load a Data.rsdk placed next to this page (served locally).
+      tryFetchDataPack().then((ok) => {
+        if (ok) bootEngine();
+        else showUploadUI("Select your Data.rsdk to begin (or drop it in this folder to skip this step).");
+      });
+    });
+  }
+
+  // Fetch ./Data.rsdk served alongside index.html, if present, and stash it in the persistent FS.
+  function tryFetchDataPack() {
+    const M = window.Module;
+    setStatus("looking for Data.rsdk…");
+    return fetch("Data.rsdk", { cache: "no-store" }).then((resp) => {
+      if (!resp.ok) return false;
+      setStatus("loading bundled Data.rsdk…");
+      return resp.arrayBuffer().then((buf) => {
+        try {
+          M.FS.writeFile(DATA_PACK, new Uint8Array(buf));
+          return new Promise((res) => M.FS.syncfs(false, () => res(true)));
+        } catch (e) { console.warn(e); return false; }
+      });
+    }).catch(() => false);
+  }
+
+  function dataPackPresent() {
+    try { return window.Module.FS.analyzePath(DATA_PACK).exists; }
+    catch (e) { return false; }
+  }
+
+  function bootEngine() {
+    if (started) return;
+    started = true;
+    hideUploadUI();
+    showOverlay("Starting…", "Booting the game.");
+    showSpinner(true);
+    // Run everything relative to the persistent save dir (Data.rsdk, Settings.ini, save files).
+    try { window.Module.FS.chdir(SAVE_DIR); } catch (e) { console.warn(e); }
+    // Give the canvas keyboard focus so SDL receives input.
+    setTimeout(() => { try { canvas.focus(); } catch (e) {} hideOverlay(); }, 400);
+    enableToolbar(true);
+    startAutosync();
+    startFpsMeter();
+    if (pendingStart) { pendingStart(); pendingStart = null; }
+    setStatus("running");
+  }
+
+  // ---- Data.rsdk upload -----------------------------------------------------
+  function writeDataPack(arrayBuffer, thenBoot) {
+    const M = window.Module;
+    showUploadUI(""); hideUploadUI();
+    showOverlay("Storing Data.rsdk…", "Writing to browser storage.");
+    showSpinner(true);
+    try {
+      const bytes = new Uint8Array(arrayBuffer);
+      M.FS.writeFile(DATA_PACK, bytes);
+      M.FS.syncfs(false, function (err) {
+        if (err) { showOverlay("Storage error", String(err)); showSpinner(false); return; }
+        if (thenBoot) bootEngine();
+        else setStatus("Data.rsdk replaced — reload to apply");
+      });
+    } catch (e) {
+      showOverlay("Could not store file", String(e)); showSpinner(false);
+    }
+  }
+
+  function handlePickedFile(file, thenBoot) {
+    if (!file) return;
+    setStatus("reading " + file.name + " (" + (file.size/1048576).toFixed(1) + " MB)…");
+    const r = new FileReader();
+    r.onload = () => writeDataPack(r.result, thenBoot);
+    r.onerror = () => showOverlay("Read failed", "Could not read the selected file.");
+    r.readAsArrayBuffer(file);
+  }
+
+  // pick button + hidden input
+  $("pickBtn").addEventListener("click", () => $("fileInput").click());
+  $("fileInput").addEventListener("change", (e) => handlePickedFile(e.target.files[0], true));
+
+  // drag & drop
+  ["dragenter","dragover"].forEach(ev => dropZone.addEventListener(ev, (e) => {
+    e.preventDefault(); dropZone.classList.add("drag");
+  }));
+  ["dragleave","drop"].forEach(ev => dropZone.addEventListener(ev, (e) => {
+    e.preventDefault(); dropZone.classList.remove("drag");
+  }));
+  dropZone.addEventListener("drop", (e) => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    handlePickedFile(f, true);
+  });
+
+  // ---- Persistence: autosync + manual controls ------------------------------
+  let syncTimer = null, syncing = false;
+  function syncToIDB(reason) {
+    const M = window.Module;
+    if (!M || !M.FS || syncing) return;
+    syncing = true;
+    M.FS.syncfs(false, function (err) {
+      syncing = false;
+      if (err) console.warn("syncfs error:", err);
+      else if (reason) setStatus("saves synced (" + reason + ") · " + new Date().toLocaleTimeString());
+    });
+  }
+  function startAutosync() {
+    if (syncTimer) return;
+    syncTimer = setInterval(() => syncToIDB(null), AUTOSYNC_MS);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) syncToIDB("blur"); });
+    window.addEventListener("pagehide", () => syncToIDB("exit"));
+  }
+
+  function enableToolbar(on) {
+    ["saveNowBtn","exportBtn","importBtn","replaceDataBtn"].forEach(id => $(id).disabled = !on);
+  }
+
+  // Live FPS meter. The engine loop runs off requestAnimationFrame, so if a frame's work overruns,
+  // rAF is delayed and this number drops — a decent proxy for overall in-browser performance.
+  function startFpsMeter() {
+    const el = $("fps");
+    let frames = 0, last = performance.now();
+    function tick(now) {
+      frames++;
+      if (now - last >= 500) {
+        const fps = Math.round((frames * 1000) / (now - last));
+        el.textContent = fps + " fps";
+        el.style.color = fps >= 55 ? "#7ee0a0" : fps >= 40 ? "#e0d27e" : "#e08a7e";
+        frames = 0; last = now;
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  $("saveNowBtn").addEventListener("click", () => syncToIDB("manual"));
+
+  // Export all save files (everything in /save except the big Data.rsdk) as a simple archive.
+  $("exportBtn").addEventListener("click", () => {
+    const M = window.Module;
+    const files = [];
+    for (const name of M.FS.readdir(SAVE_DIR)) {
+      if (name === "." || name === ".." || name === "Data.rsdk") continue;
+      const path = SAVE_DIR + "/" + name;
+      try {
+        const st = M.FS.stat(path);
+        if (M.FS.isFile(st.mode)) files.push({ name, data: M.FS.readFile(path) });
+      } catch (e) {}
+    }
+    if (!files.length) { setStatus("no save files to export yet"); return; }
+    const blob = buildTar(files);
+    downloadBlob(blob, "sonicmania-saves.tar");
+    setStatus("exported " + files.length + " save file(s)");
+  });
+
+  // Import: accept the .tar we export, or individual save files.
+  $("importBtn").addEventListener("click", () => $("importInput").click());
+  $("importInput").addEventListener("change", (e) => {
+    const M = window.Module;
+    const list = Array.from(e.target.files || []);
+    let done = 0;
+    list.forEach(file => {
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          if (file.name.endsWith(".tar")) {
+            for (const entry of parseTar(new Uint8Array(r.result)))
+              M.FS.writeFile(SAVE_DIR + "/" + entry.name, entry.data);
+          } else {
+            M.FS.writeFile(SAVE_DIR + "/" + file.name, new Uint8Array(r.result));
+          }
+        } catch (err) { console.warn(err); }
+        if (++done === list.length) syncToIDB("import");
+      };
+      r.readAsArrayBuffer(file);
+    });
+  });
+
+  $("replaceDataBtn").addEventListener("click", () => {
+    const inp = $("fileInput");
+    const once = (e) => { inp.removeEventListener("change", once); handlePickedFile(e.target.files[0], false); };
+    inp.addEventListener("change", once);
+    inp.click();
+  });
+
+  $("fsBtn").addEventListener("click", () => {
+    const el = $("stage");
+    if (!document.fullscreenElement) el.requestFullscreen && el.requestFullscreen();
+    else document.exitFullscreen && document.exitFullscreen();
+  });
+
+  // ---- Tiny TAR reader/writer (no deps) -------------------------------------
+  function buildTar(files) {
+    const blocks = [];
+    const enc = new TextEncoder();
+    for (const f of files) {
+      const header = new Uint8Array(512);
+      const nameB = enc.encode(f.name).slice(0, 100);
+      header.set(nameB, 0);
+      const octal = (n, len) => { let s = n.toString(8); while (s.length < len-1) s = "0"+s; return s + "\0"; };
+      header.set(enc.encode(octal(0o644, 8)), 100);      // mode
+      header.set(enc.encode(octal(0, 8)), 108);           // uid
+      header.set(enc.encode(octal(0, 8)), 116);           // gid
+      header.set(enc.encode(octal(f.data.length, 12)), 124); // size
+      header.set(enc.encode(octal(Math.floor(Date.now()/1000), 12)), 136); // mtime
+      header[156] = 0x30;                                  // typeflag '0'
+      for (let i = 148; i < 156; i++) header[i] = 0x20;   // checksum field = spaces
+      let sum = 0; for (let i = 0; i < 512; i++) sum += header[i];
+      header.set(enc.encode(octal(sum, 8)), 148);
+      blocks.push(header);
+      blocks.push(f.data);
+      const pad = (512 - (f.data.length % 512)) % 512;
+      if (pad) blocks.push(new Uint8Array(pad));
+    }
+    blocks.push(new Uint8Array(1024)); // two zero blocks = end
+    return new Blob(blocks, { type: "application/x-tar" });
+  }
+  function parseTar(buf) {
+    const dec = new TextDecoder();
+    const out = []; let off = 0;
+    while (off + 512 <= buf.length) {
+      const name = dec.decode(buf.slice(off, off+100)).replace(/\0.*$/, "");
+      if (!name) break;
+      const size = parseInt(dec.decode(buf.slice(off+124, off+136)).replace(/\0.*$/, "").trim() || "0", 8);
+      const start = off + 512;
+      out.push({ name, data: buf.slice(start, start + size) });
+      off = start + Math.ceil(size / 512) * 512;
+    }
+    return out;
+  }
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  }
+
+  showOverlay("Loading engine…", "Fetching the WebAssembly module.");
+})();
+</script>
+<!-- Emscripten output (RSDKv5U.js loads RSDKv5U.wasm). Placed last so window.Module exists first. -->
+<script async src="https://cdn.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/RSDKv5U.js"></script>
+</body>
+</html>

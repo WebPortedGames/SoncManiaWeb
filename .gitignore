@@ -1,0 +1,6 @@
+# Never commit game assets — copyrighted, bring-your-own.
+Data.rsdk
+*.rsdk
+
+# Local save/backup artifacts
+*.tar
