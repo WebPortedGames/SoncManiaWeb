@@ -198,7 +198,7 @@
     arguments: [],
     // Standalone build: pull the wasm from the jsDelivr CDN (served from this GitHub repo).
     locateFile: (path, prefix) => path.endsWith('.wasm')
-      ? "https://cdn.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/" + path
+      ? "https://cdn.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/" + path
       : (prefix + path),
     preRun: [ setupFilesystem ],
     print:    (...a) => console.log(...a),
@@ -459,6 +459,6 @@
 })();
 </script>
 <!-- Emscripten output (RSDKv5U.js loads RSDKv5U.wasm). Placed last so window.Module exists first. -->
-<script async src="https://cdn.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/RSDKv5U.js"></script>
+<script async src="https://cdn.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/RSDKv5U.js"></script>
 </body>
 </html>

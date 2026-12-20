@@ -16,7 +16,7 @@ Host the page over HTTP and open it (WASM won't load from a `file://` URL). The 
 **GitHub Pages**: repo **Settings → Pages → Deploy from branch → `main` / root**. Your game is then at:
 
 ```
-https://multi-language-coder.github.io/SoncManiaWeb/
+https://webportedgames.github.io/SoncManiaWeb/
 ```
 
 On first run, drop your `Data.rsdk` onto the page (or use the picker). It's cached in your browser
@@ -27,12 +27,12 @@ On first run, drop your `Data.rsdk` onto the page (or use the picker). It's cach
 `index.html` loads the Emscripten loader from jsDelivr and points the `.wasm` lookup at the CDN too:
 
 ```html
-<script async src="https://cdn.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/RSDKv5U.js"></script>
+<script async src="https://cdn.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/RSDKv5U.js"></script>
 ```
 ```js
 Module.locateFile = (path, prefix) =>
   path.endsWith('.wasm')
-    ? "https://cdn.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/" + path
+    ? "https://cdn.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/" + path
     : (prefix + path);
 ```
 
@@ -54,8 +54,8 @@ Replace `RSDKv5U.js` / `RSDKv5U.wasm` and push. jsDelivr caches branch refs, so 
 an update (or reference an immutable tag like `@v1` instead of `@main`):
 
 ```
-https://purge.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/RSDKv5U.wasm
-https://purge.jsdelivr.net/gh/Multi-Language-Coder/SoncManiaWeb@main/RSDKv5U.js
+https://purge.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/RSDKv5U.wasm
+https://purge.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/RSDKv5U.js
 ```
 
 ## Notes
