@@ -62,3 +62,9 @@ https://purge.jsdelivr.net/gh/WebPortedGames/SoncManiaWeb@main/RSDKv5U.js
 
 - Video cutscenes are skipped (no libtheora on the web); music and SFX work.
 - The engine + game are built from the RSDKModding decompilation; see that project for source and license.
+
+## Offline single-file build
+
+`offline.html` is the same page with the engine **embedded** — one file, no CDN, no server, no
+network. Download it and open it directly (double-click, `file://`) and it runs; you still supply
+your own `Data.rsdk` via the picker (never uploaded). ~6.9 MB.
